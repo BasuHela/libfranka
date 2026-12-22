@@ -3,6 +3,11 @@
 All notable changes to libfranka in this file.
 
 
+## [Unreleased]
+### libfranka - C++
+- fix: TCP responses that are too short for the expected message now throw a `ProtocolException` instead of being read out of bounds (#244).
+- fix: TCP responses that declare more than 16 MiB are rejected before memory is allocated for them (#245).
+
 ## [0.21.3]
 - fix: `ActiveControl` destructor no longer lets exceptions (e.g. `NetworkException` from `cancelMotion()` on an already-interrupted TCP connection) escape, which previously called `std::terminate()` and crashed the process after an error/reflex interrupted a motion (notably via pylibfranka).
 ### pylibfranka - Python

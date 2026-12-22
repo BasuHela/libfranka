@@ -38,6 +38,7 @@ add_executable(run_all_tests
   lowpass_filter_tests.cpp
   mock_server.cpp
   model_tests.cpp
+  network_tests.cpp
   rate_limiting_tests.cpp
   robot_command_tests.cpp
   robot_impl_tests.cpp

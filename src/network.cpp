@@ -82,4 +82,12 @@ void Network::tcpThrowIfConnectionClosed() try {
   throw NetworkException("libfranka: "s + e.what());
 }
 
+void Network::checkResponseSize(decltype(received_responses_)::const_iterator received_response,
+                                size_t minimum_size) {
+  if (received_response->second.size() < minimum_size) {
+    received_responses_.erase(received_response);
+    throw ProtocolException("libfranka: Incorrect TCP message size.");
+  }
+}
+
 }  // namespace franka

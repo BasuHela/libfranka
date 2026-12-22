@@ -111,6 +111,14 @@ class Network {
   size_t pending_response_offset_ = 0;
   uint32_t pending_command_id_ = 0;
   std::unordered_map<uint32_t, std::vector<uint8_t>> received_responses_{};
+
+  // Upper bound for the size a TCP response may declare. The largest response is the URDF returned
+  // by GetRobotModel, which has about 15 kB for an FR3.
+  static constexpr uint32_t kMaxTcpResponseSize = 16 * 1024 * 1024;
+
+  // Drops the response and throws a ProtocolException if it is too short to be decoded.
+  void checkResponseSize(decltype(received_responses_)::const_iterator received_response,
+                         size_t minimum_size);
 };
 
 template <typename T>
@@ -176,7 +184,7 @@ void Network::tcpReadFromBuffer(std::chrono::microseconds timeout) try {
       available_bytes >= static_cast<int>(sizeof(typename T::Header))) {
     typename T::Header header;
     tcp_socket_.receiveBytes(&header, sizeof(header));
-    if (header.size < sizeof(header)) {
+    if (header.size < sizeof(header) || header.size > kMaxTcpResponseSize) {
       throw ProtocolException("libfranka: Incorrect TCP message size.");
     }
     pending_response_.resize(header.size);
@@ -186,7 +194,7 @@ void Network::tcpReadFromBuffer(std::chrono::microseconds timeout) try {
   }
   if (!pending_response_.empty() && available_bytes > 0) {
     pending_response_offset_ += tcp_socket_.receiveBytes(
-        &pending_response_[pending_response_offset_],
+        pending_response_.data() + pending_response_offset_,
         std::min(tcp_socket_.available(),
                  static_cast<int>(pending_response_.size() - pending_response_offset_)));
     if (pending_response_offset_ == pending_response_.size()) {
@@ -236,11 +244,10 @@ bool Network::tcpReceiveResponse(uint32_t command_id,
   tcpReadFromBuffer<T>(0us);
   auto received_response = received_responses_.find(command_id);
   if (received_response != received_responses_.end()) {
+    checkResponseSize(received_response,
+                      sizeof(typename T::template Message<typename T::Response>));
     auto message = reinterpret_cast<const typename T::template Message<typename T::Response>*>(
         received_response->second.data());
-    if (message->header.size < sizeof(message)) {
-      throw ProtocolException("libfranka: Incorrect TCP message size.");
-    }
     handler(message->getInstance());
     received_responses_.erase(received_response);
     return true;
@@ -262,11 +269,9 @@ typename T::Response Network::tcpBlockingReceiveResponse(uint32_t command_id,
     std::this_thread::yield();
   } while (received_response == received_responses_.end());
 
+  checkResponseSize(received_response, sizeof(typename T::template Message<typename T::Response>));
   auto message = *reinterpret_cast<const typename T::template Message<typename T::Response>*>(
       received_response->second.data());
-  if (message.header.size < sizeof(message)) {
-    throw ProtocolException("libfranka: Incorrect TCP message size.");
-  }
 
   if (vl_buffer != nullptr && message.header.size != sizeof(message)) {
     size_t data_size = message.header.size - sizeof(message);
@@ -295,6 +300,9 @@ Network::tcpBlockingReceiveResponse<research_interface::robot::GetRobotModel>(
     std::this_thread::yield();
   } while (received_response == received_responses_.end());
 
+  checkResponseSize(received_response,
+                    sizeof(research_interface::robot::GetRobotModel::Header) +
+                        sizeof(research_interface::robot::GetRobotModel::Status));
   auto get_robot_model =
       research_interface::robot::GetRobotModel::Message<
           research_interface::robot::GetRobotModel::Response>::deserialize(received_response
